@@ -127,6 +127,12 @@ h2{font-size:clamp(22px,7vh,30px);line-height:1.1;font-weight:900}
 #info b{font-size:18px;line-height:1.15}#info p{font-weight:600}#info .row{margin-top:auto;gap:8px;flex-wrap:nowrap}
 #info .btn{flex:1;padding:6px 8px;font-size:15px}
 #info .btn.minus{flex:0 0 46px;font-size:22px}
+.btn.danger{color:#a5261d;border-color:#a5261d;box-shadow:0 4px 0 #a5261d}
+#settings .card{max-width:min(690px,100%);padding:16px 20px}#settings .btn{padding:8px 16px;font-size:16px}
+#vig{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 70px 18px #c4201acc;opacity:0;transition:opacity .4s}
+#vig.on{animation:vig 1s infinite alternate}@keyframes vig{from{opacity:.35}to{opacity:.85}}
+.screen:not([hidden]){animation:fade .18s both}.screen:not([hidden])>.card{animation:cardin .24s cubic-bezier(.2,1.3,.5,1) both}
+@keyframes fade{from{opacity:0}}@keyframes cardin{from{transform:scale(.92) translateY(10px)}}
 /* Werkstatt und Levelstart */
 .shop{display:grid;grid-template-columns:auto 1fr auto;gap:9px 14px;align-items:center;text-align:left;width:min(500px,76vw);font-size:16px}
 .shop small{display:block;font-size:14px;font-weight:600}
@@ -157,6 +163,7 @@ textarea{width:min(440px,70vw);height:54px;border:3px solid var(--ink);border-ra
 <canvas id="c" aria-label="Spielfeld"></canvas>
 
 <div id="hud" hidden>
+  <div id="vig"></div>
   <div id="hp" class="chip" aria-label="Turmleben"><svg width="20" height="20" viewBox="0 0 24 24" fill="#e8503f"><path d="M12 21C4 15 2 11 2 7.500A5.300 5.300 0 0 1 12 5a5.300 5.300 0 0 1 10 2.500C22 11 20 15 12 21Z"/></svg><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
   <div id="wave" class="chip"></div>
   <div id="right">
@@ -214,10 +221,15 @@ textarea{width:min(440px,70vw);height:54px;border:3px solid var(--ink);border-ra
 
 <div id="settings" class="screen dim" hidden><div class="card">
   <h2>Einstellungen</h2>
-  <div class="row"><button class="btn" data-set="sfx"></button><button class="btn" data-set="music"></button></div>
+  <div class="row"><button class="btn" data-set="sfx"></button><button class="btn" data-set="music"></button><button class="btn" data-set="vib" hidden></button></div>
   <p id="saveMsg">Sicherungscode kopieren oder einen alten Code einfügen und laden.</p>
   <textarea id="code" aria-label="Sicherungscode" spellcheck="false" autocapitalize="off"></textarea>
-  <div class="row"><button class="btn" id="bCopy">Kopieren</button><button class="btn" id="bLoad">Laden</button><button class="btn main" id="bClose">Fertig</button></div>
+  <div class="row"><button class="btn" id="bCopy">Kopieren</button><button class="btn" id="bLoad">Laden</button><button class="btn danger" id="bWipe">Spiel zurücksetzen</button><button class="btn main" id="bClose">Fertig</button></div>
+</div></div>
+
+<div id="confirm" class="screen dim" hidden><div class="card">
+  <h2>Ganzes Spiel zurücksetzen?</h2><p id="wipeText"></p>
+  <div class="row"><button class="btn" id="bWipeNo">Abbrechen</button><button class="btn main" id="bWipeYes">Alles löschen</button></div>
 </div></div>
 
 <div id="turn"><svg viewBox="0 0 90 60" fill="none" stroke="currentColor" stroke-width="5"><rect x="4" y="8" width="82" height="44" rx="8"/><path d="M74 24v12"/></svg>
@@ -226,41 +238,41 @@ textarea{width:min(440px,70vw);height:54px;border:3px solid var(--ink);border-ra
 <script>
 'use strict';
 /* =====================================================================
-   PFEILWACHT – Etappe 4
+   PFEILWACHT – Etappe 5
    1 Spieldaten · 2 Spielstand · 3 Ton · 4 Spiellogik · 5 Zeichnen · 6 Bedienung
    ===================================================================== */
 
-const VERSION = '4.0';   // bei jeder Veröffentlichung erhöhen, steht auf dem Startbildschirm
+const VERSION = '5.0';   // bei jeder Veröffentlichung erhöhen, steht auf dem Startbildschirm
 
 /* ---------- 1 Spieldaten (hier wird die Balance eingestellt) ---------- */
 const TOWER = {hp:100, dmg:10, rate:1, range:720, x:150, top:212};
 const EXTRA_DMG = .5;                     // Schadensanteil der Zusatzpfeile
 const SPECIALS = {
   fire:  {n:'Feuerpfeil',     col:'#e2622b', cd:14, r:95,  dmg:30, burn:4, flight:.7, d:'Explodiert und setzt Gegner in Brand.'},
-  snipe: {n:'Scharfschuss',   col:'#3f8a55', cd:14, r:45,  dmg:120, d:'Trifft sofort einen einzelnen Gegner mit 120 Schaden.'},
+  snipe: {n:'Scharfschuss',   col:'#3f8a55', cd:14, r:45,  dmg:100, d:'Trifft sofort einen einzelnen Gegner mit 100 Schaden.'},
   rain:  {n:'Pfeilregen',     col:'#c9822c', cd:20, r:150, dmg:8, hits:9, d:'Pfeile prasseln auf eine große Fläche, auch hinter die erste Reihe.'},
   boom:  {n:'Explosionspfeil',col:'#b02d4e', cd:22, r:140, dmg:85, burn:6, flight:.8, d:'Gewaltige Explosion. Überträgt auch Eis und Gift, wenn gelernt.'},
-  rapid: {n:'Schnellfeuer',   col:'#6c8f2e', cd:24, r:0,   time:5, d:'Alle Schützen schießen 5 Sekunden lang 2,5-mal so schnell.'},
+  rapid: {n:'Schnellfeuer',   col:'#6c8f2e', cd:24, r:0,   time:5, d:'Alle Schützen schießen 5 Sekunden lang mehr als doppelt so schnell.'},
   frost: {n:'Eissturm',       col:'#3d9fc4', cd:22, r:150, dmg:30, d:'Friert alle Gegner im Gebiet 3 Sekunden ein, auch fliegende. Bosse nur kurz.'},
   shield:{n:'Schutzschild',   col:'#4b76a8', cd:28, r:0,   time:6, d:'Der Turm nimmt 6 Sekunden lang keinen Schaden.'}
 };
-const CAT = {r:85, dmg:45, burn:0, flight:.95, stone:true}; // Katapult der Festung
+const CAT = {r:100, dmg:70, burn:0, flight:.95, stone:true}; // Katapult der Festung
 const BRANCH = {bogen:['Bogen','#3f8a55',-1,-1], hagel:['Pfeilhagel','#c9822c',1,-1], elemente:['Elemente','#c43a2f',-1,1], festung:['Festung','#4b76a8',1,1]};
 // c = Kosten je Stufe, x/y = Platz im Ast, req = eine dieser Voraussetzungen [Fähigkeit, Stufe]
 const SKILLS = {
   dmg:   {b:'bogen',n:'Scharfe Spitzen',max:5,c:1,x:1,y:2,d:l=>`+${l*10} % Schaden`},
-  tempo: {b:'bogen',n:'Schnelle Hand',max:5,c:1,x:2,y:3,req:[['dmg',1]],d:l=>`+${l*8} % Schusstempo`},
+  tempo: {b:'bogen',n:'Schnelle Hand',max:5,c:1,x:2,y:3,req:[['dmg',1]],d:l=>`+${l*7} % Schusstempo`},
   range: {b:'bogen',n:'Weitschuss',max:3,c:1,x:2,y:1,req:[['dmg',1]],d:l=>`+${l*12} % Reichweite`},
-  crit:  {b:'bogen',n:'Kritische Treffer',max:5,c:1,x:3,y:3,req:[['tempo',2]],d:l=>`${l*5} % Chance auf doppelten Schaden`},
+  crit:  {b:'bogen',n:'Kritische Treffer',max:5,c:1,x:3,y:3,req:[['tempo',2]],d:l=>`${l*4} % Chance auf doppelten Schaden`},
   pierce:{b:'bogen',n:'Durchschuss',max:2,c:3,x:3,y:1,req:[['range',1]],d:l=>`Pfeile durchbohren ${l===1?'1 Gegner':l+' Gegner'} und fliegen mit 60 % Schaden weiter`},
-  master:{b:'bogen',n:'Meisterschuss',max:3,c:2,x:3,y:2,req:[['dmg',3]],d:l=>`Jeder ${8-l}. Schuss macht dreifachen Schaden`},
+  master:{b:'bogen',n:'Meisterschuss',max:3,c:2,x:3,y:2,req:[['dmg',3]],d:l=>`Jeder ${9-l}. Schuss macht dreifachen Schaden`},
   exec:  {b:'bogen',n:'Gnadenstoß',max:3,c:1,x:4,y:3,req:[['crit',1]],d:l=>`+${l*15} % Schaden gegen Gegner unter einem Drittel ihres Lebens`},
   giant: {b:'bogen',n:'Riesentöter',max:3,c:1,x:4,y:1,req:[['pierce',1]],d:l=>`+${l*12} % Schaden gegen Orks, Schildträger und Bosse`},
   snipe: {b:'bogen',n:'Scharfschuss',max:1,c:6,x:4,y:2,sp:1,req:[['crit',1],['pierce',1],['master',1]]},
   critd: {b:'bogen',n:'Präzision',max:3,c:1,x:5,y:3,req:[['exec',1]],d:l=>`Kritische Treffer machen ${200+l*25} % statt 200 % Schaden`},
   weak:  {b:'bogen',n:'Rüstungsbrecher',max:3,c:1,x:5,y:1,req:[['giant',1]],d:l=>`Getroffene Gegner nehmen 4 Sekunden lang ${l*5} % mehr Schaden`},
   rapid: {b:'bogen',n:'Schnellfeuer',max:1,c:6,x:5,y:2,sp:1,req:[['snipe',1],['exec',2],['giant',2]]},
-  focus: {b:'bogen',n:'Konzentration',max:4,c:1,x:6,y:3,req:[['critd',1]],d:l=>`Jeder weitere Treffer auf denselben Gegner macht ${l*3} % mehr Schaden, bis zu 5-fach`},
+  focus: {b:'bogen',n:'Konzentration',max:4,c:1,x:6,y:3,req:[['critd',1]],d:l=>`Jeder weitere Treffer auf denselben Gegner macht ${l*2} % mehr Schaden, bis zu 5-fach`},
   eagle: {b:'bogen',n:'Adlerauge',max:3,c:1,x:6,y:1,req:[['weak',1]],d:l=>`+${l*10} % Schaden gegen weit entfernte Gegner`},
   first: {b:'bogen',n:'Erstschlag',max:3,c:1,x:6,y:2,req:[['critd',2],['weak',2]],d:l=>`+${l*20} % Schaden gegen unverletzte Gegner`},
   two:   {b:'hagel',n:'Doppelpfeil',max:1,c:3,x:1,y:2,d:()=>'2 Pfeile pro Schuss. Zusatzpfeile machen halben Schaden.'},
@@ -296,8 +308,8 @@ const SKILLS = {
   armor: {b:'festung',n:'Rüstung',max:3,c:2,x:3,y:2,req:[['repair',1],['spike',1]],d:l=>`Der Turm nimmt ${l*15} % weniger Schaden`},
   loot:  {b:'festung',n:'Schatzkammer',max:4,c:1,x:2,y:2,req:[['hp',1]],d:l=>`+${l*10} % Gold von besiegten Gegnern`},
   shield:{b:'festung',n:'Schutzschild',max:1,c:6,x:4,y:2,sp:1,req:[['armor',1]]},
-  cat:   {b:'festung',n:'Katapult',max:2,c:2,x:3,y:3,req:[['repair',1]],d:l=>`Wirft alle ${10-l*2} Sekunden von selbst einen Felsen in die größte Gruppe`},
-  rage:  {b:'festung',n:'Vergeltung',max:4,c:1,x:3,y:1,req:[['spike',1]],d:l=>`+${l*8} % Schaden, solange der Turm unter der Hälfte seines Lebens ist`},
+  cat:   {b:'festung',n:'Katapult',max:2,c:2,x:3,y:3,req:[['repair',1]],d:l=>`Wirft alle ${9-l*2} Sekunden von selbst einen Felsen in die größte Gruppe`},
+  rage:  {b:'festung',n:'Vergeltung',max:4,c:1,x:3,y:1,req:[['spike',1]],d:l=>`+${l*5} % Schaden, und doppelt so viel, wenn der Turm unter der Hälfte seines Lebens ist`},
   ward:  {b:'festung',n:'Waffenkammer',max:4,c:1,x:4,y:3,req:[['cat',1],['armor',1]],d:l=>`Spezialschüsse laden ${l*4} % schneller auf`},
   revive:{b:'festung',n:'Zweite Chance',max:1,c:4,x:4,y:1,req:[['rage',1],['armor',1]],d:()=>'Einmal pro Level steht der Turm mit 30 % Leben wieder auf, statt zu fallen'}
 };
@@ -340,23 +352,23 @@ const LEVELS = [
     [['wolf',6,1.7,0]],
     [['goblin',12,1.6,0],['wolf',3,2,12]],
     [['goblin',9,.7,0],['wolf',5,1.5,9],['goblin',9,.8,16]]]},
-  {name:'Orkpfad', m:1.2, neu:'ork', waves:[
+  {name:'Orkpfad', m:1.25, neu:'ork', waves:[
     [['ork',1,1,0],['goblin',6,1.5,4]],
     [['ork',2,5,0],['wolf',3,2,6]],
     [['goblin',10,.9,0],['ork',2,4,8]],
     [['ork',4,3.5,0],['goblin',8,1,8]]]},
-  {name:'Alte Mühle', m:1.35, waves:[
+  {name:'Alte Mühle', m:1.4, waves:[
     [['wolf',6,1.3,0]],
     [['goblin',12,.8,0],['ork',2,4,6]],
     [['ork',4,3,0],['wolf',4,1.5,10]],
     [['goblin',10,.5,0],['ork',3,3,8],['goblin',8,.6,16]]]},
-  {name:'Dunkler Hain', m:1.5, waves:[
+  {name:'Dunkler Hain', m:1.55, waves:[
     [['goblin',14,.7,0]],
     [['ork',4,2.6,0],['goblin',8,1,5]],
     [['wolf',10,1,0]],
     [['ork',5,2.4,0],['wolf',5,1.5,8]],
     [['goblin',16,.5,0],['ork',4,2.5,9]]]},
-  {name:'Wolfshöhle', m:1.35, waves:[
+  {name:'Wolfshöhle', m:1.4, waves:[
     [['wolf',8,1,0]],
     [['wolf',6,.8,0],['goblin',12,.7,6]],
     [['ork',5,2.2,0],['wolf',6,1,9]],
@@ -380,118 +392,118 @@ const LEVELS = [
     [['ork',8,1.6,0],['wolf',6,1,8]],
     [['wolf',12,.7,0],['ork',5,1.8,8]],
     [['chief',1,1,0],['goblin',8,1,5],['ork',4,4,14]]]},
-  {name:'Nebelmoor', m:2.3, neu:'bat', waves:[
+  {name:'Nebelmoor', m:2.7, neu:'bat', waves:[
     [['goblin',12,.7,0],['bat',3,1.5,5]],
     [['bat',8,1,0],['ork',3,2.5,4]],
     [['wolf',8,1,0],['bat',6,.9,6]],
     [['ork',6,1.8,0],['bat',10,.8,5]]]},
-  {name:'Krötenteich', m:2.6, neu:'shaman', waves:[
+  {name:'Krötenteich', m:3.1, neu:'shaman', waves:[
     [['goblin',12,.6,0],['shaman',1,1,5]],
     [['ork',5,2,0],['shaman',2,3,6]],
     [['bat',10,.8,0],['goblin',12,.6,4]],
     [['ork',7,1.7,0],['shaman',2,4,5],['wolf',5,1.2,10]]]},
-  {name:'Morscher Steg', m:2.9, neu:'shielder', waves:[
+  {name:'Morscher Steg', m:3.5, neu:'shielder', waves:[
     [['shielder',2,3,0],['goblin',10,.7,2]],
     [['shielder',3,2.5,0],['ork',4,2,3]],
     [['wolf',12,.8,0],['bat',6,1,5]],
     [['shielder',5,2.2,0],['goblin',14,.6,3],['shaman',1,1,9]]]},
-  {name:'Irrlichter', m:3.6, waves:[
+  {name:'Irrlichter', m:4.1, waves:[
     [['bat',12,.7,0]],
     [['shielder',4,2,0],['shaman',2,3,5]],
     [['bat',10,.7,0],['wolf',8,1,4]],
     [['ork',8,1.6,0],['shaman',2,3,5]],
     [['bat',16,.55,0],['shielder',4,2,4]]]},
-  {name:'Versunkener Turm', m:4.3, waves:[
+  {name:'Versunkener Turm', m:4.9, waves:[
     [['ork',6,1.7,0],['goblin',12,.6,4]],
     [['shielder',5,1.8,0],['bat',8,.8,5]],
     [['wolf',16,.65,0]],
     [['shielder',4,2,0],['ork',6,1.8,4],['shaman',2,3,8]],
     [['ork',10,1.4,0],['bat',12,.7,6]]]},
-  {name:'Giftsumpf', m:5, waves:[
+  {name:'Giftsumpf', m:5.6, waves:[
     [['goblin',22,.4,0],['shaman',2,3,5]],
     [['shielder',6,1.7,0]],
     [['ork',8,1.5,0],['shaman',3,2.5,4]],
     [['bat',14,.6,0],['wolf',10,.9,4]],
     [['shielder',6,1.7,0],['ork',6,1.7,5],['shaman',2,3,8]]]},
-  {name:'Hexenhütte', m:5.7, waves:[
+  {name:'Hexenhütte', m:6.3, waves:[
     [['shaman',3,2,0],['goblin',16,.5,0]],
     [['bat',18,.5,0]],
     [['shielder',6,1.6,0],['shaman',3,2.5,4]],
     [['wolf',16,.6,0],['ork',6,1.6,5]],
     [['ork',10,1.3,0],['shaman',4,2.5,4],['bat',8,.8,8]]]},
-  {name:'Schildwall', m:6, waves:[
+  {name:'Schildwall', m:6.3, waves:[
     [['shielder',5,1.5,0],['goblin',14,.5,3]],
     [['shielder',8,1.3,0]],
     [['bat',14,.6,0],['ork',8,1.5,3]],
     [['wolf',18,.55,0]],
     [['shielder',10,1.2,0],['shaman',3,2.5,5],['ork',5,1.8,8]]]},
-  {name:'Vor dem Thron', m:6.8, waves:[
+  {name:'Vor dem Thron', m:7.1, waves:[
     [['ork',10,1.2,0]],
     [['bat',20,.45,0],['shielder',4,1.8,3]],
     [['shielder',7,1.4,0],['shaman',3,2.5,4]],
     [['wolf',20,.5,0]],
     [['ork',10,1.2,0],['shaman',3,2.5,4],['bat',10,.7,8]],
     [['shielder',8,1.2,0],['ork',8,1.4,5],['wolf',10,.8,9]]]},
-  {name:'Der Trollkönig', m:4.4, neu:'king', boss:true, waves:[
+  {name:'Der Trollkönig', m:5, neu:'king', boss:true, waves:[
     [['shielder',6,1.5,0],['goblin',16,.5,3]],
     [['ork',10,1.3,0],['shaman',3,2.5,4]],
     [['bat',16,.55,0],['wolf',12,.7,4]],
     [['king',1,1,0],['ork',5,3,6],['bat',8,1.2,14],['shielder',3,3,20]]]},
-  {name:'Steiler Pfad', m:10, neu:'troll', waves:[
+  {name:'Steiler Pfad', m:12, neu:'troll', waves:[
     [['troll',1,1,0],['goblin',14,.5,3]],
     [['wolf',16,.6,0],['troll',2,4,5]],
     [['bat',16,.5,0],['ork',8,1.4,4]],
     [['troll',4,3,0],['goblin',16,.5,4]]]},
-  {name:'Schneefeld', m:12, waves:[
+  {name:'Schneefeld', m:14, waves:[
     [['wolf',20,.5,0]],
     [['troll',3,3,0],['shaman',2,3,4]],
     [['shielder',8,1.3,0],['bat',12,.6,5]],
     [['troll',4,2.6,0],['ork',8,1.4,4]]]},
-  {name:'Hängebrücke', m:14, waves:[
+  {name:'Hängebrücke', m:16.5, waves:[
     [['shielder',6,1.4,0],['goblin',18,.4,3]],
     [['bat',24,.4,0]],
     [['troll',4,2.5,0],['wolf',12,.7,4]],
     [['ork',12,1.1,0],['shaman',3,2.5,4]],
     [['troll',5,2.4,0],['bat',14,.6,5]]]},
-  {name:'Eishöhle', m:16, waves:[
+  {name:'Eishöhle', m:19, waves:[
     [['troll',4,2.5,0]],
     [['bat',20,.45,0],['shaman',3,2.5,4]],
     [['shielder',10,1.1,0],['wolf',12,.7,5]],
     [['ork',14,1,0],['bat',10,.7,6]],
     [['troll',6,2.2,0],['shaman',3,2.5,5]]]},
-  {name:'Steinschlag', m:18, waves:[
+  {name:'Steinschlag', m:21, waves:[
     [['goblin',30,.3,0],['troll',2,4,4]],
     [['troll',5,2.2,0]],
     [['wolf',24,.45,0]],
     [['shielder',8,1.2,0],['troll',4,2.5,5]],
     [['ork',12,1.1,0],['troll',4,2.5,4],['bat',12,.6,8]]]},
-  {name:'Trollschlucht', m:21, waves:[
+  {name:'Trollschlucht', m:23, waves:[
     [['troll',5,2.2,0]],
     [['ork',12,1,0],['shaman',4,2,3]],
     [['troll',6,2,0],['goblin',20,.4,4]],
     [['bat',26,.4,0],['shielder',6,1.5,3]],
     [['troll',9,1.8,0],['shaman',3,3,6]]]},
-  {name:'Sturmgrat', m:24, waves:[
+  {name:'Sturmgrat', m:25.5, waves:[
     [['bat',28,.35,0]],
     [['shielder',10,1,0],['shaman',4,2,4]],
     [['wolf',26,.4,0],['troll',3,3,4]],
     [['ork',16,.9,0],['bat',14,.6,5]],
     [['troll',7,1.9,0],['shielder',8,1.3,5]]]},
-  {name:'Alte Festung', m:27, waves:[
+  {name:'Alte Festung', m:27.5, waves:[
     [['shielder',12,.9,0]],
     [['troll',6,1.9,0],['wolf',16,.6,4]],
     [['goblin',36,.25,0],['shaman',4,2,3]],
     [['ork',16,.9,0],['troll',4,2.4,5]],
     [['bat',24,.4,0],['shielder',8,1.2,4]],
     [['troll',9,1.7,0],['ork',10,1.2,5]]]},
-  {name:'Aschefeld', m:30, waves:[
+  {name:'Aschefeld', m:28, waves:[
     [['wolf',28,.38,0]],
     [['troll',7,1.8,0],['shaman',4,2,4]],
     [['shielder',12,.95,0],['bat',18,.5,4]],
     [['ork',18,.8,0],['wolf',12,.7,6]],
     [['troll',8,1.7,0],['shielder',8,1.2,5]],
     [['troll',10,1.5,0],['bat',20,.5,4],['ork',10,1.1,8]]]},
-  {name:'Der Drache', m:22, neu:'dragon', boss:true, waves:[
+  {name:'Der Drache', m:24, neu:'dragon', boss:true, waves:[
     [['troll',5,2,0],['goblin',20,.4,3]],
     [['shielder',10,1,0],['shaman',4,2,4],['wolf',12,.6,8]],
     [['troll',8,1.7,0],['bat',20,.45,4]],
@@ -501,7 +513,7 @@ const REGIONS = [['Wald',0],['Sumpf',10],['Gebirge',20]];   // Name, Index des e
 
 /* ---------- 2 Spielstand ---------- */
 const KEY = 'pfeilwacht.save.v1';
-const fresh = () => ({v:1, gold:0, stars:{}, sfx:true, music:true, tip:false, skills:{}, shop:{}, slots:['fire']});
+const fresh = () => ({v:1, gold:0, stars:{}, sfx:true, music:true, tip:false, vib:true, skills:{}, shop:{}, slots:['fire']});
 const starSum = o => Object.values(o).reduce((a,b)=>a+b,0);
 const spent = k => Object.entries(k).reduce((a,[i,l])=>a+SKILLS[i].c*l,0);
 const met = (i,k) => !SKILLS[i].req || SKILLS[i].req.some(([q,l])=>(k[q]||0)>=l);
@@ -515,7 +527,7 @@ function clean(o){
   if(!o || typeof o !== 'object' || o.v !== 1) return null;
   if(Number.isFinite(o.gold)) s.gold = Math.max(0, Math.floor(o.gold));
   for(const k in (o.stars||{})) if(+k>=1 && +k<=LEVELS.length) s.stars[k] = Math.min(3, Math.max(0, o.stars[k]|0));
-  s.sfx = o.sfx !== false; s.music = o.music !== false; s.tip = !!o.tip;
+  s.sfx = o.sfx !== false; s.music = o.music !== false; s.vib = o.vib !== false; s.tip = !!o.tip;
   const int=(v,m)=>Math.min(m,Math.max(0,v|0));
   for(const k in SKILLS){ const l=int((o.skills||{})[k],SKILLS[k].max); if(l) s.skills[k]=l; }
   if(!validTree(s.skills,points(s.stars))) s.skills={};
@@ -535,7 +547,8 @@ function audioOn(){
     const C = window.AudioContext || window.webkitAudioContext; if(!C) return;
     AC = new C();
     sfxBus = AC.createGain(); musBus = AC.createGain();
-    sfxBus.connect(AC.destination); musBus.connect(AC.destination);
+    const lim=AC.createDynamicsCompressor(); lim.threshold.value=-16; lim.ratio.value=8; lim.attack.value=.004; lim.release.value=.18; // verhindert Übersteuern bei viel Betrieb
+    sfxBus.connect(lim); musBus.connect(lim); lim.connect(AC.destination);
     noiseBuf = AC.createBuffer(1, AC.sampleRate*.6, AC.sampleRate);
     const d = noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     applyVol(); setInterval(music, 120);
@@ -581,19 +594,28 @@ const SND = {
   roar(){ tone(120,55,.9,'sawtooth',.35); hiss(300,.6,.5); },
   tap(){ tone(520,380,.06,'triangle',.2); }
 };
+// Gleiche Töne nicht öfter als nötig, sonst wird es bei vielen Pfeilen ein Brei
+const GAP={shoot:60,hit:65,die:60,clank:80,tower:90,zap:70,crack:70}, lastSnd={};
+for(const k in SND){ const f=SND[k]; SND[k]=()=>{ const t=performance.now(); if(t-(lastSnd[k]||-999)<(GAP[k]||25)) return; lastSnd[k]=t; f(); }; }
 const TUNE=[50,57,62,65,64,62,57,60, 48,55,60,64,62,60,55,57, 46,53,58,62,60,58,53,57, 45,52,57,61,57,64,61,57];
+const TUNES=[TUNE, // Wald, Sumpf, Gebirge, Boss
+  [45,52,60,57,59,52,56,52, 45,52,60,64,62,57,59,56, 41,48,57,53,55,52,53,48, 40,47,56,52,59,56,52,47],
+  [48,55,64,67,72,67,64,55, 46,53,62,65,70,65,62,53, 45,52,60,64,69,64,60,52, 43,50,59,62,67,62,59,55],
+  [38,50,45,50,53,50,45,50, 38,50,46,50,55,53,50,46, 36,48,43,48,52,48,43,48, 37,49,45,49,52,55,52,49]];
 function music(){
   if(!AC || AC.state!=='running' || !save.music) { if(AC) nextNote=AC.currentTime+.1; return; }
   if(nextNote < AC.currentTime) nextNote = AC.currentTime+.05;
   while(nextNote < AC.currentTime+.35){
-    const n=TUNE[noteI%TUNE.length], f=440*2**((n+12-69)/12);
-    tone(f,f,.75,'triangle',.5,nextNote-AC.currentTime,musBus);
-    if(noteI%8===0) tone(f/2,f/2,1.6,'sine',.6,nextNote-AC.currentTime,musBus);
-    noteI++; nextNote+=.29;
+    const bossy=!!(G&&G.boss), T=TUNES[bossy?3:G?Math.floor(G.level/10):Math.max(0,region)], n=T[noteI%T.length], f=440*2**((n+12-69)/12), at=nextNote-AC.currentTime;
+    tone(f,f,bossy?.35:.75,bossy?'sawtooth':'triangle',bossy?.22:.5,at,musBus);
+    if(noteI%8===0) tone(f/2,f/2,1.6,'sine',.6,at,musBus);
+    if(bossy&&noteI%2===0) tone(noteI%4?95:130,42,.16,'sine',1,at,musBus);
+    noteI++; nextNote+=bossy?.19:G&&G.level>=20?.25:.29;
   }
 }
 
 /* ---------- 4 Spiellogik ---------- */
+let region=-1;                             // gezeigtes Gebiet auf der Karte
 const H=540, GROUND=405;
 const rnd=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>v<a?a:v>b?b:v;
 let VW=1170, scale=1, offY=0, G=null, mode='menu', speed=1, time=0;
@@ -601,18 +623,18 @@ let VW=1170, scale=1, offY=0, G=null, mode='menu', speed=1, time=0;
 let ST=null;                                // Turmwerte aus Skilltree und Werkstatt
 function calcStats(){
   const k=i=>save.skills[i]||0, w=i=>save.shop[i]||0, mul=(1+k('dmg')*.1)*(1+w('dmg')*.04), pw=1+k('power')*.25;
-  return {mul, dmg:TOWER.dmg*mul, rate:TOWER.rate*(1+k('tempo')*.08), range:TOWER.range*(1+k('range')*.12), crit:k('crit')*.05, pierce:k('pierce'),
+  return {mul, dmg:TOWER.dmg*mul, rate:TOWER.rate*(1+k('tempo')*.07), range:TOWER.range*(1+k('range')*.12), crit:k('crit')*.04, pierce:k('pierce'),
     arrows:k('five')?5:k('three')?3:k('two')?2:1, extra:EXTRA_DMG+k('extra')*.1, split:k('split')*.15, salvo:k('salvo')?9-k('salvo'):0,
-    master:k('master')?8-k('master'):0, exec:k('exec')*.15, giant:k('giant')*.12, spread:k('spread'), freeze:k('freeze')*.04, bolt:k('bolt')*.07, loot:1+k('loot')*.1,
-    critd:2+k('critd')*.25, weak:k('weak')*.05, focus:k('focus')*.03, eagle:k('eagle')*.1, first:k('first')*.2, third:k('third')>0, frenzy:k('frenzy')*.02, open:k('open')*.1,
+    master:k('master')?9-k('master'):0, exec:k('exec')*.15, giant:k('giant')*.12, spread:k('spread'), freeze:k('freeze')*.04, bolt:k('bolt')*.07, loot:1+k('loot')*.1,
+    critd:2+k('critd')*.25, weak:k('weak')*.05, focus:k('focus')*.02, eagle:k('eagle')*.1, first:k('first')*.2, third:k('third')>0, frenzy:k('frenzy')*.02, open:k('open')*.1,
     rainR:1+k('rainp')*.15, rainN:k('rainp')*2, burst:k('burst')*.1, cloud:k('cloud'), brittle:k('brittle')*.06, over:k('over')*.05, blast:k('blast'), long:k('long'),
-    cat:k('cat')?10-k('cat')*2:0, rage:k('rage')*.08, revive:k('revive')>0, second:k('second')>0,
+    cat:k('cat')?9-k('cat')*2:0, rage:k('rage')*.05, revive:k('revive')>0, second:k('second')>0,
     burn:k('fire')*4*pw*mul, slow:k('ice')?Math.min(.65,(.02+k('ice')*.1)*pw):0, poison:k('poison')*2*pw*mul,
     hp:TOWER.hp+k('hp')*35+w('hp')*5, repair:k('repair')*.08, spike:k('spike')*16*mul, armor:1-k('armor')*.15, cd:(1-w('cd')*.015)*(1-k('ward')*.04)};
 }
 function newGame(i){
   ST=calcStats();
-  return {slots:save.slots.filter(unlocked).slice(0,3), cd:{}, shield:0, rains:[], beams:[], shots:[], rings:[], storms:[], rapid:0, shot3T:.8, catT:5, kills:0, killT:0, last:null, lastN:0, revived:false, frac:0, shotN:0, boss:null, shot2T:1, level:i, hp:ST.hp, earned:0, wave:-1, wait:1.6, queue:[], wt:0, foes:[], arrows:[], parts:[], stuck:[], pops:[], fires:[], coins:[],
+  return {slots:save.slots.filter(unlocked).slice(0,3), cd:{}, shield:0, rains:[], beams:[], conf:[], shots:[], rings:[], storms:[], rapid:0, shot3T:.8, catT:5, kills:0, killT:0, last:null, lastN:0, revived:false, frac:0, shotN:0, boss:null, shot2T:1, level:i, hp:ST.hp, earned:0, wave:-1, wait:1.6, queue:[], wt:0, foes:[], arrows:[], parts:[], stuck:[], pops:[], fires:[], coins:[],
     shotT:.6, bowA:-.1, draw:0, armed:null, aim:null, shake:0, hurt:0, done:0, won:false, used:false};
 }
 function nextWave(){
@@ -698,12 +720,14 @@ function block(s,a){ // Schild fängt den Pfeil ab
 }
 function taken(e){
   const cold=e.slow>0||e.frozen>0, n=(e.burn>0)+(e.psn>0)+cold;
-  return 1+(e.mark>0?ST.weak:0)+(cold?ST.brittle:0)+(n>1?ST.over:0)+(G.hp<ST.hp/2?ST.rage:0)+(e.land>0?.25:0);
+  return 1+(e.mark>0?ST.weak:0)+(cold?ST.brittle:0)+(n>1?ST.over:0)+ST.rage*(G.hp<ST.hp/2?2:1)+(e.land>0?.25:0);
 }
 function hurt(e,dmg,kind){ // kind: 1 = still, 2 = groß
   if(e.dead) return; dmg*=taken(e);
   e.hp-=dmg; if(kind!==1) e.hitT=.12;
-  if(kind!==1) G.pops.push({x:e.x+rnd(-8,8),y:e.y-(e.d.boss?128:62),t:0,s:Math.max(1,Math.round(dmg)),big:kind===2});
+  if(kind!==1){ // schnelle Treffer auf denselben Gegner zu einer Zahl zusammenfassen
+    const q=e.pop; if(q&&q.t<.16){ q.raw+=dmg; q.s=Math.max(1,Math.round(q.raw)); q.big=q.big||kind===2; }
+    else { e.pop={x:e.x+rnd(-8,8),y:e.y-(e.d.boss?128:62),t:0,raw:dmg,s:Math.max(1,Math.round(dmg)),big:kind===2}; G.pops.push(e.pop); if(G.pops.length>45) G.pops.shift(); } }
   if(e.d.boss) bossUi();
   if(e.hp<=0){
     e.dead=true; const gv=e.d.gold*ST.loot+G.frac, gi=Math.floor(gv+1e-6); G.frac=gv-gi; G.earned+=gi; save.gold+=gi;
@@ -712,16 +736,16 @@ function hurt(e,dmg,kind){ // kind: 1 = still, 2 = groß
     if(ST.cloud&&e.psn>0){ const hit=[e]; puff(e.x,center(e),8,'#a5e04a',140); for(let i=0;i<ST.cloud;i++){ const f=nearest(e.x,center(e),140,hit); if(!f) break; hit.push(f); f.psn=6+ST.long; f.pst=Math.max(f.pst,e.pst); } }
     if(ST.spread&&e.burn>0){ const hit=[e]; for(let i=0;i<ST.spread;i++){ const f=nearest(e.x,center(e),130,hit); if(!f) break; hit.push(f); f.burn=3+ST.long; f.burnD=Math.max(f.burnD,e.burnD); puff(f.x,f.y-20,4,'#ffb02e',90); } }
     SND.die(); puff(e.x,e.y-26,12,'#e9dfc8');
-    if(e.d.boss){ SND.roar(); SND.boom(); G.shake=.6; puff(e.x,e.y-60,40,'#ffb02e',330); G.boss=null; bossUi(); }
+    if(e.d.boss){ SND.roar(); SND.boom(); G.shake=.6; puff(e.x,e.y-60,40,'#ffb02e',330); G.slowmo=1.3; buzz([60,40,120]); G.boss=null; bossUi(); }
     for(let i=0;i<Math.min(12,e.d.gold/2);i++) G.coins.push({x:e.x+i*9,y:e.y-30,t:-i*.08});
     hud();
   }
 }
-function puff(x,y,n,col,v=130){ for(let i=0;i<n;i++){ const a=rnd(0,6.28), s=rnd(.3,1)*v; G.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-40,r:rnd(4,11),t:0,life:rnd(.3,.65),col}); } }
+function puff(x,y,n,col,v=130){ if(G.parts.length>170) n=Math.ceil(n/4); for(let i=0;i<n;i++){ const a=rnd(0,6.28), s=rnd(.3,1)*v; G.parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-40,r:rnd(4,11),t:0,life:rnd(.3,.65),col}); } }
 function explode(x,sp){
   const big=sp===SPECIALS.boom, R=sp.r*(sp.stone?1:1+ST.blast*.08), D=sp.dmg*ST.mul*(sp.stone?1:1+ST.blast*.15);
   if(sp.stone){ SND.crack(); G.shake=Math.max(G.shake,.18); puff(x,GROUND-10,14,'#8b8f98',230); for(const e of [...G.foes]) if(!flying(e)&&Math.abs(e.x-x)<R+e.d.w*.5) hurt(e,D,2); return; }
-  SND.boom(); G.shake=big?.55:.35;
+  SND.boom(); buzz(big?45:25); G.shake=big?.55:.35;
   puff(x,GROUND-14,big?30:16,'#ffb02e',big?380:260); puff(x,GROUND-10,big?22:12,'#e2502b',big?300:200); puff(x,GROUND-20,8,'#5a4a50',120);
   G.fires.push({x,t:0,r:R});
   for(const e of [...G.foes]) if(!flying(e) && Math.abs(e.x-x)<R+e.d.w*.5){ e.burn=3+ST.long; e.burnD=Math.max(e.burnD,sp.burn*ST.mul); if(big) elements(e); hurt(e,D,big?2:0); }
@@ -742,12 +766,12 @@ function step(dt){
       g.wt+=dt;
       while(g.queue.length && g.queue[0].t<=g.wt) spawn(g.queue.shift().k);
       if(!g.queue.length && !g.foes.length){
-        if(g.wave===LEVELS[g.level].waves.length-1){ g.won=true; g.done=.01; g.armed=null; g.aim=null; say(null); SND.win(); }
+        if(g.wave===LEVELS[g.level].waves.length-1){ g.won=true; g.done=.01; g.armed=null; g.aim=null; say(null); SND.win(); confetti(); }
         else{ g.wait=2.6; if(ST.repair&&g.hp<ST.hp){ g.hp=Math.min(ST.hp,g.hp+ST.hp*ST.repair); puff(TOWER.x,330,10,'#8fd055',120); hud(); } }
       }
     }
     // Turm
-    const rate=ST.rate*(g.rapid>0?2.5:1)*(1+(g.killT>0?ST.frenzy*g.kills:0)+(g.wave>=0&&g.wt<15?ST.open:0)); g.rateNow=rate;
+    const rate=ST.rate*(g.rapid>0?2.2:1)*(1+(g.killT>0?ST.frenzy*g.kills:0)+(g.wave>=0&&g.wt<15?ST.open:0)); g.rateNow=rate;
     g.rapid=Math.max(0,g.rapid-dt); g.killT-=dt; if(g.killT<=0) g.kills=0;
     if(ST.cat){ g.catT-=dt; if(g.catT<=0){ let b=0,bx=0; for(const e of g.foes) if(!flying(e)&&e.x<VW-10){ const n=g.foes.filter(f=>!flying(f)&&Math.abs(f.x-e.x)<CAT.r).length; if(n>b){ b=n; bx=Math.max(e.stop,e.x-(e.frozen>0?0:e.v*CAT.flight)); } }
       if(b){ g.catT=ST.cat; launch(bx,GROUND+4,CAT.flight,{fire:true,stone:true,sp:CAT}); } else g.catT=.3; } }
@@ -770,7 +794,7 @@ function step(dt){
   // Gegner
   for(const e of g.foes){
     e.frozen=Math.max(0,e.frozen-dt); e.thaw-=dt; e.mark-=dt;
-    if(e.k==='dragon'){ // landet bei zwei Dritteln und einem Drittel Leben erschöpft
+    if(e.k==='dragon'&&!e.dead){ // landet bei zwei Dritteln und einem Drittel Leben erschöpft
       if(e.lands<2&&e.hp<e.max*(e.lands?1/3:2/3)){ e.lands++; e.land=8; SND.roar(); banner('Der Drache landet!'); }
       if(e.land>0) e.land-=dt;
       const ty=e.land>0?GROUND+14:335+Math.sin(time*1.6)*10; e.y+=clamp(ty-e.y,-170*dt,170*dt);
@@ -825,19 +849,21 @@ function step(dt){
   }
   g.arrows=g.arrows.filter(a=>!a.dead); g.foes=g.foes.filter(e=>!e.dead);
   // Effekte
+  for(const q of g.conf){ q.y+=q.vy*dt; q.a+=dt*5; } g.conf=g.conf.filter(q=>q.y<H+20);
   for(const p of g.parts){ p.t+=dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.vx*=.96; p.vy*=.96; }
   for(const k of ['stuck','pops','fires','coins','beams','rings','storms']) for(const p of g[k]) p.t+=dt;
   g.parts=g.parts.filter(p=>p.t<p.life); g.stuck=g.stuck.filter(p=>p.t<4);
   g.pops=g.pops.filter(p=>p.t<.7); g.fires=g.fires.filter(p=>p.t<2.2); g.coins=g.coins.filter(p=>p.t<.75); g.beams=g.beams.filter(p=>p.t<.3); g.rings=g.rings.filter(p=>p.t<.7); g.storms=g.storms.filter(p=>p.t<1);
 }
+function confetti(){ const col=['#c43a2f','#f4b93a','#5d9a3c','#4b9fd0','#f6e7c1']; for(let i=0;i<80;i++) G.conf.push({x:rnd(0,VW),y:-offY-rnd(0,260),vy:rnd(150,290),w:rnd(6,11),a:rnd(0,6),c:col[i%5]}); }
 function starsFor(hp){ const q=hp/ST.hp; return q>=STAR3?3:q>=STAR2?2:1; }
 
 /* ---------- 5 Zeichnen ---------- */
 const cv=document.getElementById('c'), X=cv.getContext('2d');
 const INK='#2b1d2e';
-let bg=null, bgKey='';
+let bg=null, bgKey='', quality=2, slowN=0, frameN=0;
 function resize(){
-  const w=innerWidth, h=innerHeight, d=Math.min(2,devicePixelRatio||1);
+  const w=innerWidth, h=innerHeight, d=Math.min(quality,devicePixelRatio||1);
   cv.width=Math.round(w*d); cv.height=Math.round(h*d);
   const s=Math.min(h/H, w/810); VW=w/s; offY=h/s-H; scale=s*d; bgKey='';
   render();
@@ -1126,6 +1152,7 @@ function render(){
   for(const q of G.rings){ c.globalAlpha=1-q.t/.7; c.lineWidth=6; c.strokeStyle='#8fe66a'; c.beginPath(); c.ellipse(q.x,q.y,190*q.t/.7,30*q.t/.7,0,0,7); c.stroke(); c.globalAlpha=1; }
   for(const e of [...G.foes].sort((a,b)=>(flying(a)?999:a.y)-(flying(b)?999:b.y))) drawFoe(e);
   for(const q of G.shots){ if(q.kind==='fireball'){ oval(c,q.x+13,q.y-2,10,9,'#e2502b',0); oval(c,q.x,q.y,15,14,'#e2622b'); oval(c,q.x-2,q.y,8,8,'#ffd257',0); } else if(q.kind==='rock'){ c.save(); c.translate(q.x,q.y); c.rotate(-q.t*7); poly(c,[[-17,-7],[-6,-18],[11,-14],[18,2],[8,16],[-12,13]],'#8b8f98'); c.fillStyle='#a9aeb6'; c.fillRect(-7,-10,9,6); c.restore(); } else { oval(c,q.x,q.y,8,8,'#8fe66a',2.5); oval(c,q.x-2,q.y-2,3,3,'#eaffd8',0); } }
+  c.lineCap='round'; c.lineWidth=2.5; c.strokeStyle='#ffffff66'; c.beginPath(); for(const a of G.arrows) if(!a.stone&&!a.fire){ c.moveTo(a.x-a.vx*.045,a.y-a.vy*.045); c.lineTo(a.x-a.vx*.09,a.y-a.vy*.09+a.g*.004); } c.stroke();
   for(const a of G.arrows){ if(a.master){ c.globalAlpha=.55; limb(c,a.x-a.vx*.09,a.y-a.vy*.09,a.x,a.y,4,'#ffd257'); c.globalAlpha=1; } if(a.stone){ c.save(); c.translate(a.x,a.y); c.rotate(a.t*8); poly(c,[[-15,-6],[-5,-15],[10,-12],[16,2],[7,14],[-11,11]],'#a9a09c'); c.restore(); } else arrowShape(c,a.x,a.y,Math.atan2(a.vy,a.vx),a.fire); }
   for(const q of G.rains) for(let i=0;i<26;i++){ const u=(q.t-.05-(i*.061)%1.55)/.3; if(u<0||u>1) continue; const px=q.x+((i*97)%300-150)*ST.rainR; arrowShape(c,px-(1-u)*70,GROUND+(i%5)*5-(1-u)*330,1.36,false); }
   for(const b of G.beams){ const q=1-b.t/.3, w=b.w||16, x0=b.x0??TOWER.x+26, y0=b.y0??TOWER.top-24; c.globalAlpha=q; c.lineCap='round'; c.lineJoin='round';
@@ -1133,6 +1160,7 @@ function render(){
   for(const p of G.parts){ const q=1-p.t/p.life; c.globalAlpha=Math.min(1,q*1.6); c.fillStyle=p.col; c.beginPath(); c.arc(p.x,p.y,p.r*(.4+q*.6),0,7); c.fill(); } c.globalAlpha=1;
   c.textAlign='center'; c.font='900 22px ui-rounded,"Trebuchet MS",system-ui,sans-serif'; c.lineJoin='round';
   for(const p of G.pops){ c.globalAlpha=Math.min(1,(.7-p.t)*4); const y=p.y-p.t*46; c.lineWidth=6; c.strokeStyle=INK; c.strokeText(p.s,p.x,y); c.fillStyle=p.big?'#ffb02e':'#fff'; c.fillText(p.s,p.x,y); } c.globalAlpha=1;
+  for(const q of G.conf){ c.save(); c.translate(q.x+Math.sin(q.a)*14,q.y); c.rotate(q.a); c.scale(1,Math.cos(q.a*1.7)); c.fillStyle=q.c; c.fillRect(-q.w/2,-q.w/3,q.w,q.w*.66); c.restore(); }
   for(const m of G.coins){ if(m.t<0) continue; const q=m.t/.75, e=q*q, gx=coinAt.x, gy=coinAt.y; oval(c,m.x+(gx-m.x)*e,m.y+(gy-m.y)*e-Math.sin(q*3.14)*46,8,8,'#f4b93a',3); }
 }
 let coinAt={x:900,y:30};
@@ -1161,12 +1189,13 @@ master:'M12 2l3 6.500 7 .8-5.200 4.800 1.500 7L12 17.500 5.700 21l1.500-7L2 9.30
 const icon=k=>`<svg class="ic" viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg>`;
 const STAR=on=>`<svg class="${on?'on':''}" viewBox="0 0 24 24"><path d="M12 2l3 6.700 7.200.700-5.400 4.800 1.600 7.100L12 17.600 5.600 21.300l1.600-7.100L1.800 9.400 9 8.700Z" fill="${on?'#f4b93a':'#0003'}" stroke="#2b1d2e" stroke-width="1.800" stroke-linejoin="round"/></svg>`;
 const stars=n=>[1,2,3].map(i=>STAR(i<=n)).join('');
-function show(id){ for(const s of ['start','map','skills','shop','prep','paused','result','settings']) $(s).hidden = s!==id; $('hud').hidden = !(G && (id===null||id==='paused')); }
+function show(id){ for(const s of ['start','map','skills','shop','prep','paused','result','settings','confirm']) $(s).hidden = s!==id; $('hud').hidden = !(G && (id===null||id==='paused')); }
 let lastMsg=null;
 function say(t){ if(t===lastMsg) return; lastMsg=t; $('msg').hidden=!t; $('msg').textContent=t||''; const f=$('sp').firstElementChild; if(f) f.classList.toggle('hint',!!t&&t.includes('Feuerpfeil')); }
 function banner(t){ const b=$('banner'); b.textContent=t; b.classList.remove('go'); void b.offsetWidth; b.classList.add('go'); }
 function hud(){
   if(!G) return; const q=G.hp/ST.hp;
+  $('vig').classList.toggle('on',q<.3&&!G.done);
   $('hpfill').style.width=q*100+'%'; $('hpfill').style.background=q>=STAR3?'#6cc04a':q>=STAR2?'#f4b93a':'#e8503f'; $('hpnum').textContent=Math.ceil(G.hp);
   $('wave').textContent=`Welle ${Math.max(1,G.wave+1)}/${LEVELS[G.level].waves.length}`; $('gold').textContent=save.gold;
 }
@@ -1207,8 +1236,8 @@ function finish(){
   if(pts>0) add(`Skilltree (${pts})`,!next,()=>{ toMap(); openSkills(); });
   add('Nochmal',!next&&!pts,()=>play(lv)); add('Zur Karte',false,toMap);
   show('result');
+  for(let i=0;i<n;i++) setTimeout(()=>{ if(mode==='over') tone(620+i*190,620+i*190,.32,'triangle',.3); },150+i*250);
 }
-let region=-1;
 const SPOT=[[.08,.74],[.17,.46],[.265,.7],[.355,.43],[.45,.73],[.54,.45],[.635,.74],[.725,.46],[.815,.75],[.915,.45]];
 function drawMap(){
   const top=save.stars[20]>0?2:save.stars[10]>0?1:0; if(region<0||region>top) region=top;
@@ -1289,7 +1318,7 @@ function drawShop(){
     box.insertAdjacentHTML('beforeend',icon(q.ic)+`<div>${q.n} ${l}/${shopMax()}<small>${l?q.f(l):'Noch nicht ausgebaut'}${full?'':`, danach ${q.f(l+1)}`}</small></div><button class="btn sm" aria-label="${q.n} ausbauen">${full?'Fertig':`<i class="coin"></i>${cost}`}</button>`);
     const b=box.lastElementChild; b.disabled=full||save.gold<cost; b.onclick=()=>{ save.gold-=cost; save.shop[k]=l+1; store(); SND.learn(); drawShop(); }; }
 }
-function setUi(){ document.querySelectorAll('[data-set]').forEach(b=>{ const k=b.dataset.set; b.textContent=(k==='sfx'?'Effekte: ':'Musik: ')+(save[k]?'an':'aus'); }); }
+function setUi(){ document.querySelectorAll('[data-set]').forEach(b=>{ const k=b.dataset.set; b.textContent={sfx:'Effekte: ',music:'Musik: ',vib:'Vibration: '}[k]+(save[k]?'an':'aus'); }); }
 document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{ save[b.dataset.set]=!save[b.dataset.set]; store(); applyVol(); setUi(); SND.tap(); });
 const code=()=>btoa(JSON.stringify(save));
 const on=(id,fn)=>$(id).onclick=()=>{ SND.tap(); fn(); };
@@ -1304,6 +1333,14 @@ on('bCopy',async()=>{ $('code').value=code(); try{ await navigator.clipboard.wri
 on('bLoad',()=>{ let s=null; try{ s=clean(JSON.parse(atob($('code').value.trim()))); }catch(e){}
   if(s){ save=s; store(); applyVol(); setUi(); $('saveMsg').textContent=`Geladen: ${Object.values(s.stars).reduce((a,b)=>a+b,0)} Sterne, ${s.gold} Gold.`; }
   else $('saveMsg').textContent='Dieser Code ist ungültig. Dein Spielstand ist unverändert.'; });
+let wipeTimer=0;
+on('bWipe',()=>{ const n=starSum(save.stars);
+  $('wipeText').textContent=`Du verlierst ${n===1?'1 Stern':n+' Sterne'}, ${save.gold} Gold, alle gelernten Fähigkeiten und deine Werkstatt. Ton und Musik bleiben eingestellt.`;
+  // kurz gesperrt, damit ein doppelter Tipp nicht aus Versehen alles löscht
+  show('confirm'); $('bWipeYes').disabled=true; clearTimeout(wipeTimer); wipeTimer=setTimeout(()=>{ $('bWipeYes').disabled=false; },1200); });
+on('bWipeNo',()=>show('settings'));
+on('bWipeYes',()=>{ const old=code(), keep={sfx:save.sfx,music:save.music,vib:save.vib}; save=Object.assign(fresh(),keep); store(); region=-1; sel=null;
+  show('settings'); $('code').value=old; $('saveMsg').textContent='Alles zurückgesetzt. Das Feld enthält deinen alten Stand: Mit „Laden“ holst du ihn zurück.'; });
 on('pause',pause); on('bResume',()=>{ mode='play'; acc=0; show(null); }); on('bRetry',()=>{ store(); play(G.level); }); on('bQuit',toMap);
 on('speed',()=>{ speed=speed===1?2:1; $('speed').textContent=speed+'×'; $('speed').classList.toggle('on',speed===2); });
 
@@ -1348,14 +1385,25 @@ addEventListener('resize',()=>{ resize(); if(!$('map').hidden) drawMap(); if(!$(
 let last=0, acc=0;
 function frame(now){
   const dt=Math.min(.1,(now-last)/1000||0); last=now;
+  // läuft es dauerhaft unter etwa 40 Bildern pro Sekunde, wird etwas gröber gezeichnet
+  if(mode==='play'){ frameN++; if(dt>.026) slowN++; if(frameN>=150){ if(slowN>75&&quality>1){ quality=quality>1.5?1.5:1; resize(); } frameN=slowN=0; } }
   if(mode!=='paused') time+=dt;
   if(G&&(mode==='play'||mode==='over')){
-    acc+=dt*(G.armed?.3:1)*(mode==='play'?speed:1);
+    G.slowmo=Math.max(0,(G.slowmo||0)-dt);
+    acc+=dt*(G.armed?.3:1)*(G.slowmo>0?.3:mode==='play'?speed:1);
     while(acc>=1/60){ acc-=1/60; step(1/60); if(!G) break; }
     if(G) specialUi();
   }
   render(); requestAnimationFrame(frame);
 }
+if(navigator.vibrate&&matchMedia('(pointer:coarse)').matches) document.querySelector('[data-set=vib]').hidden=false;
+function buzz(ms){ if(save.vib&&mode==='play'&&navigator.vibrate) try{ navigator.vibrate(ms); }catch(e){} }
+// Bildschirm bleibt während des Kampfes an
+let wake=null, wakeBusy=false;
+async function keepAwake(){ const want=mode==='play'&&!document.hidden; if(wakeBusy||!navigator.wakeLock||want===!!wake) return; wakeBusy=true;
+  try{ if(want){ wake=await navigator.wakeLock.request('screen'); wake.addEventListener('release',()=>{ wake=null; }); } else { const w=wake; wake=null; await w.release(); } }catch(e){ wake=null; }
+  setTimeout(()=>{ wakeBusy=false; },1000); }
+setInterval(keepAwake,1500);
 // Versionsanzeige: vergleicht die laufende Version mit der auf dem Server
 let verBusy=false, verNew=null;
 function verUi(t){ const v=$('ver'); v.className=verNew?'btn main':''; v.textContent=verNew?`Version ${verNew} laden`:`Version ${VERSION}${t?' · '+t:''}`; }
